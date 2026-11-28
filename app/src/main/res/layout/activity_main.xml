@@ -9,6 +9,36 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- 透明触摸层：处理亮度/音量滑动 -->
+    <View
+        android:id="@+id/touchLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent" />
+
+    <!-- 滑动时的屏显提示 -->
+    <LinearLayout
+        android:id="@+id/osd"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="#E61E293B"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="32dp"
+        android:paddingVertical="20dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvOsd"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#F8FAFC"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- ============ 等待投屏页 ============ -->
     <LinearLayout
         android:id="@+id/idlePanel"

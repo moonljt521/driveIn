@@ -1,6 +1,11 @@
 package com.drivein.receiver
 
 import android.animation.ObjectAnimator
+import android.content.Context
+import android.media.AudioManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.MotionEvent
 import android.animation.PropertyValuesHolder
 import android.content.Intent
 import android.os.Bundle
@@ -35,6 +40,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPlayPause: ImageButton
     private lateinit var seekBar: SeekBar
     private lateinit var logo: ImageView
+    private lateinit var touchLayer: View
+    private lateinit var osd: View
+    private lateinit var tvOsd: TextView
+
+    private var downX = 0f
+    private var downY = 0f
+    private var downTime = 0L
+    private var startBrightness = 0.5f
+    private var startVolume = 0
+    private var maxVolume = 15
+
+    private val audioManager by lazy {
+        getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    private val hideOsdRunnable = Runnable { osd.visibility = View.GONE }
 
     private var lastVideoW = 0
     private var lastVideoH = 0
@@ -71,6 +92,9 @@ class MainActivity : AppCompatActivity() {
         btnPlayPause = findViewById(R.id.btnPlayPause)
         seekBar = findViewById(R.id.seekBar)
         logo = findViewById(R.id.logo)
+        touchLayer = findViewById(R.id.touchLayer)
+        osd = findViewById(R.id.osd)
+        tvOsd = findViewById(R.id.tvOsd)
 
         startBreathing()
         btnPlayPause.setOnClickListener {
@@ -101,7 +125,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        surfaceView.setOnClickListener { toggleControls() }
+        setupGestureLayer()
 
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -156,6 +180,75 @@ class MainActivity : AppCompatActivity() {
             interpolator = AccelerateDecelerateInterpolator()
             start()
         }
+    }
+
+    /** 左半屏上下滑调亮度，右半屏上下滑调音量；轻点切换控制栏 */
+    private fun setupGestureLayer() {
+        touchLayer.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    downTime = SystemClock.elapsedRealtime()
+                    startBrightness = currentBrightness()
+                    startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        .coerceAtLeast(1)
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val totalDy = downY - event.y
+                    val height = v.height.toFloat().coerceAtLeast(1f)
+                    val delta = totalDy / height
+
+                    if (event.x < v.width / 2f) {
+                        val value = (startBrightness + delta).coerceIn(0.01f, 1f)
+                        applyBrightness(value)
+                        showOsd("☀ 亮度 ${(value * 100).toInt()}%")
+                    } else {
+                        val value = (startVolume + delta * maxVolume)
+                            .toInt().coerceIn(0, maxVolume)
+                        if (value != startVolume || totalDy != 0f) {
+                            runCatching {
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0)
+                            }
+                            showOsd("🔊 音量 ${(value * 100 / maxVolume)}%")
+                        }
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val dt = SystemClock.elapsedRealtime() - downTime
+                    val moved = kotlin.math.abs(event.y - downY) + kotlin.math.abs(event.x - downX)
+                    if (dt < 250 && moved < 24) {
+                        toggleControls()
+                    }
+                    hideHandler.postDelayed(hideOsdRunnable, 700)
+                }
+            }
+            true
+        }
+    }
+
+    private fun currentBrightness(): Float {
+        val b = window.attributes.screenBrightness
+        if (b >= 0f) return b
+        val sys = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        return (sys / 255f).coerceIn(0.01f, 1f)
+    }
+
+    private fun applyBrightness(value: Float) {
+        runCatching {
+            val lp = window.attributes
+            lp.screenBrightness = value
+            window.attributes = lp
+        }
+    }
+
+    private fun showOsd(text: String) {
+        tvOsd.text = text
+        osd.visibility = View.VISIBLE
+        hideHandler.removeCallbacks(hideOsdRunnable)
     }
 
     private fun showControls() {

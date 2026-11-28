@@ -3,6 +3,8 @@ package com.drivein.sender
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.view.Display
+import android.view.Surface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -38,8 +40,8 @@ class MirrorSender(
     private val context: Context,
     private val projection: MediaProjection,
     private val host: String,
-    private val width: Int,
-    private val height: Int,
+    private var width: Int,
+    private var height: Int,
     private val dpi: Int,
     private val onState: (String) -> Unit
 ) {
@@ -62,6 +64,30 @@ class MirrorSender(
     private var stableCount = 0
 
     private var feedbackServer: java.net.ServerSocket? = null
+
+    private val displayManager =
+        context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+
+    @Volatile
+    private var lastRotation = -1
+
+    @Volatile
+    private var rebuilding = false
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY || rebuilding) return
+            val rotation = runCatching {
+                displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
+            }.getOrDefault(-1)
+            if (rotation < 0 || rotation == lastRotation) return
+            lastRotation = rotation
+            val landscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+            rebuild(landscape)
+        }
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -135,6 +161,11 @@ class MirrorSender(
             )
 
             running = true
+            lastRotation = runCatching {
+                displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
+            }.getOrDefault(-1)
+            displayManager.registerDisplayListener(displayListener, mainHandler)
+
             encodeThread = thread(name = "drivein-encode", isDaemon = true) { encodeLoop() }
             LogFile.write("virtualDisplay created, streaming")
             onState("投屏中 ${width}×$height")
@@ -149,7 +180,15 @@ class MirrorSender(
         val info = MediaCodec.BufferInfo()
         var configSent = false
         while (running) {
-            val c = codec ?: break
+            if (rebuilding) {
+                Thread.sleep(20)
+                continue
+            }
+            val c = codec
+            if (c == null) {
+                Thread.sleep(20)
+                continue
+            }
             try {
                 val index = c.dequeueOutputBuffer(info, 10_000)
                 when {
@@ -186,6 +225,66 @@ class MirrorSender(
                     if (reconnect()) continue
                 }
                 break
+            }
+        }
+    }
+
+    /**
+     * 屏幕旋转后切换编码尺寸。
+     * 关键：不能 release VirtualDisplay —— 那会让系统认为投影结束并停掉 MediaProjection。
+     * 正确做法是保留虚拟屏，用 resize + setSurface 平滑切换。
+     */
+    private fun rebuild(landscape: Boolean) {
+        thread(name = "drivein-rotate", isDaemon = true) {
+            rebuilding = true
+            var oldCodec: MediaCodec? = null
+            try {
+                Thread.sleep(120)
+
+                val longSide = maxOf(width, height)
+                val shortSide = minOf(width, height)
+                val newW = if (landscape) longSide else shortSide
+                val newH = if (landscape) shortSide else longSide
+
+                LogFile.write("rotation rebuild -> " + newW + "x" + newH)
+
+                val format = MediaFormat.createVideoFormat(
+                    MediaFormat.MIMETYPE_VIDEO_AVC, newW, newH
+                ).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, currentKbps * 1000)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, SenderProtocol.FPS)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, SenderProtocol.I_FRAME_INTERVAL)
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        runCatching { setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+                    }
+                }
+                val newCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                newCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val newSurface = newCodec.createInputSurface()
+                newCodec.start()
+
+                // 先换 surface 再改尺寸，避免中间出现空帧
+                virtualDisplay?.surface = newSurface
+                virtualDisplay?.resize(newW, newH, dpi)
+
+                oldCodec = codec
+                codec = newCodec
+                width = newW
+                height = newH
+                cachedSps = null
+                cachedPps = null
+
+                LogFile.write("rotation rebuild done")
+                onState(if (landscape) "已切换为横屏" else "已切换为竖屏")
+            } catch (t: Throwable) {
+                LogFile.write("rotation rebuild failed: " + t.javaClass.simpleName + ": " + t.message)
+            } finally {
+                // 旧的编码器在切换完成后释放
+                runCatching { oldCodec?.stop() }
+                runCatching { oldCodec?.release() }
+                rebuilding = false
             }
         }
     }
@@ -333,6 +432,7 @@ class MirrorSender(
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         codec = null
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         runCatching { feedbackServer?.close() }
         feedbackServer = null
         runCatching { output?.flush() }
