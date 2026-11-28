@@ -28,7 +28,9 @@ data class UiState(
     val playing: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val uri: String = ""
+    val uri: String = "",
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0
 )
 
 object ReceiverCore {
@@ -130,7 +132,9 @@ object ReceiverCore {
         uiState = uiState.copy(
             ip = NetworkUtils.localIpAddress() ?: uiState.ip,
             positionMs = playback.positionMs,
-            durationMs = playback.durationMs
+            durationMs = playback.durationMs,
+            videoWidth = mirror?.videoWidth ?: uiState.videoWidth,
+            videoHeight = mirror?.videoHeight ?: uiState.videoHeight
         )
     }
 

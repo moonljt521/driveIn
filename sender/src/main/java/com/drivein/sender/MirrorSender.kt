@@ -51,6 +51,11 @@ class MirrorSender(
     private var output: DataOutputStream? = null
     private var encodeThread: Thread? = null
 
+    private var cachedSps: ByteArray? = null
+    private var cachedPps: ByteArray? = null
+    private var cachedWidth = 0
+    private var cachedHeight = 0
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun start() {
@@ -146,11 +151,11 @@ class MirrorSender(
                         val sps = readBuffer(fmt.getByteBuffer("csd-0"))
                         val pps = readBuffer(fmt.getByteBuffer("csd-1"))
                         if (sps != null && pps != null) {
-                            sendConfig(
-                                fmt.getInteger(MediaFormat.KEY_WIDTH),
-                                fmt.getInteger(MediaFormat.KEY_HEIGHT),
-                                sps, pps
-                            )
+                            cachedWidth = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                            cachedHeight = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                            cachedSps = sps
+                            cachedPps = pps
+                            sendConfig(cachedWidth, cachedHeight, sps, pps)
                             configSent = true
                             LogFile.write("config frame sent")
                         }
@@ -170,9 +175,43 @@ class MirrorSender(
                 }
             } catch (t: Throwable) {
                 LogFile.write("ENCODE LOOP ERROR: ${t.javaClass.simpleName}: ${t.message}")
+                if (t is java.io.IOException) {
+                    if (reconnect()) continue
+                }
                 break
             }
         }
+    }
+
+    /** 网络中断后尝试重连 3 次；编码器保持不动，继续推流 */
+    private fun reconnect(): Boolean {
+        for (i in 1..3) {
+            if (!running) return false
+            LogFile.write("reconnect attempt $i/3")
+            try {
+                Thread.sleep(1500)
+                runCatching { socket?.close() }
+                socket = Socket().apply {
+                    connect(InetSocketAddress(host, SenderProtocol.PORT_VIDEO), 3000)
+                    tcpNoDelay = true
+                }
+                output = DataOutputStream(BufferedOutputStream(socket!!.getOutputStream(), 256 * 1024))
+                LogFile.write("reconnected")
+                // 车机端可能已经重建了解码器，重新下发 SPS/PPS
+                val sps = cachedSps
+                val pps = cachedPps
+                if (sps != null && pps != null) {
+                    sendConfig(cachedWidth, cachedHeight, sps, pps)
+                    LogFile.write("config resent after reconnect")
+                }
+                onState("已重连")
+                return true
+            } catch (t: Throwable) {
+                LogFile.write("reconnect $i failed: ${t.message}")
+            }
+        }
+        onState("连接已断开，请重新投屏")
+        return false
     }
 
     private fun sendConfig(width: Int, height: Int, sps: ByteArray, pps: ByteArray) {

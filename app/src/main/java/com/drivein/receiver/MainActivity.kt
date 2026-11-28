@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -13,6 +14,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -33,6 +35,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPlayPause: ImageButton
     private lateinit var progressBar: ProgressBar
     private lateinit var logo: ImageView
+
+    private var lastVideoW = 0
+    private var lastVideoH = 0
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -138,6 +143,9 @@ class MainActivity : AppCompatActivity() {
             btnPlayPause.setImageResource(
                 if (ReceiverCore.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
             )
+
+            // 竖屏内容在横屏容器里需要保持比例，避免拉伸
+            applyAspect(state.videoWidth, state.videoHeight)
         } else {
             idlePanel.visibility = View.VISIBLE
             playBar.visibility = View.GONE
@@ -150,6 +158,30 @@ class MainActivity : AppCompatActivity() {
                 "未连接局域网 · 请先连接 Wi-Fi"
             }
         }
+    }
+
+    /** 按视频宽高比缩放 SurfaceView，居中显示（letterbox） */
+    private fun applyAspect(videoW: Int, videoH: Int) {
+        if (videoW <= 0 || videoH <= 0) return
+        if (videoW == lastVideoW && videoH == lastVideoH) return
+
+        val parent = surfaceView.parent as? FrameLayout ?: return
+        val cw = parent.width
+        val ch = parent.height
+        if (cw == 0 || ch == 0) return
+
+        lastVideoW = videoW
+        lastVideoH = videoH
+
+        val videoRatio = videoW.toFloat() / videoH
+        val containerRatio = cw.toFloat() / ch
+
+        val lp = FrameLayout.LayoutParams(
+            if (videoRatio > containerRatio) cw else (ch * videoRatio).toInt(),
+            if (videoRatio > containerRatio) (cw / videoRatio).toInt() else ch
+        )
+        lp.gravity = Gravity.CENTER
+        surfaceView.layoutParams = lp
     }
 
     private fun format(ms: Long): String {

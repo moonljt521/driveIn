@@ -30,6 +30,9 @@ class MirrorServer(private val onState: (String) -> Unit) {
     private var decoder: MediaCodec? = null
     private var surface: Surface? = null
 
+    @Volatile
+    private var lastDataAt: Long = 0L
+
     private var audioServerSocket: ServerSocket? = null
     private var audioDecoder: MediaCodec? = null
     private var audioTrack: AudioTrack? = null
@@ -42,6 +45,7 @@ class MirrorServer(private val onState: (String) -> Unit) {
         if (running) return
         running = true
         thread(name = "mirror-audio-accept", isDaemon = true) { acceptAudioLoop() }
+        thread(name = "mirror-watchdog", isDaemon = true) { watchdog() }
 
         thread(name = "mirror-accept", isDaemon = true) {
             try {
@@ -71,6 +75,14 @@ class MirrorServer(private val onState: (String) -> Unit) {
 
     val isActive: Boolean get() = active
 
+    @Volatile
+    var videoWidth: Int = 0
+        private set
+
+    @Volatile
+    var videoHeight: Int = 0
+        private set
+
     private fun handleClient(socket: Socket) {
         try {
             socket.use { s ->
@@ -93,6 +105,7 @@ class MirrorServer(private val onState: (String) -> Unit) {
                     }
                     val payload = ByteArray(len)
                     input.readFully(payload)
+                    lastDataAt = System.currentTimeMillis()
 
                     when (type) {
                         MirrorProtocol.TYPE_CONFIG -> applyConfig(payload)
@@ -112,6 +125,24 @@ class MirrorServer(private val onState: (String) -> Unit) {
         onState("STOPPED")
     }
 
+    /** 断网时 TCP 缓冲会让画面继续播放十几秒，这里主动检测并清屏 */
+    private fun watchdog() {
+        while (running) {
+            try {
+                Thread.sleep(1000)
+            } catch (e: InterruptedException) {
+                break
+            }
+            if (active && lastDataAt > 0 &&
+                System.currentTimeMillis() - lastDataAt > 3000
+            ) {
+                Logger.w("Mirror: no data for 3s, stopping")
+                releaseDecoder()
+                onState("STOPPED")
+            }
+        }
+    }
+
     private fun applyConfig(payload: ByteArray) {
         if (payload.size < 16) return
         val bb = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
@@ -124,6 +155,8 @@ class MirrorServer(private val onState: (String) -> Unit) {
         if (ppsLen <= 0 || ppsLen > payload.size) return
         val pps = ByteArray(ppsLen).also { bb.get(it) }
 
+        videoWidth = width
+        videoHeight = height
         Logger.i("Mirror config ${width}x${height} sps=$spsLen pps=$ppsLen")
 
         val surf = surface
