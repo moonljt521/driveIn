@@ -7,6 +7,7 @@ object DeviceDescription {
 
     fun build(context: Context, ip: String): String {
         val udn = DeviceConfig.udn(context)
+        val friendlyName = DeviceConfig.friendlyName(context)
         val port = DeviceConfig.HTTP_PORT
         return """
 <?xml version="1.0" encoding="utf-8"?>
@@ -18,7 +19,7 @@ object DeviceDescription {
   </specVersion>
   <device>
     <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
-    <friendlyName>${escape(DeviceConfig.FRIENDLY_NAME)}</friendlyName>
+    <friendlyName>${escape(friendlyName)}</friendlyName>
     <manufacturer>${escape(DeviceConfig.MANUFACTURER)}</manufacturer>
     <modelDescription>DLNA Media Renderer for car head unit</modelDescription>
     <modelName>${escape(DeviceConfig.MODEL_NAME)}</modelName>

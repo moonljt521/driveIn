@@ -39,9 +39,10 @@ class MdnsPublisher(
         nsdManager = nsd
 
         val mac = MacAddress.get(context)
+        val name = com.drivein.receiver.core.DeviceConfig.friendlyName(context)
 
         register(
-            nsd, "_airplay._tcp", "driveIn airplay", httpPort,
+            nsd, "_airplay._tcp", "$name airplay", httpPort,
             mapOf(
                 "deviceid" to mac,
                 "model" to "Xbmc,1",
@@ -51,7 +52,7 @@ class MdnsPublisher(
         )
 
         register(
-            nsd, "_drivein._tcp", "driveIn 车机", MirrorProtocol.PORT_VIDEO,
+            nsd, "_drivein._tcp", name, MirrorProtocol.PORT_VIDEO,
             mapOf(
                 "version" to "0.1.0",
                 "path" to "/mirror"

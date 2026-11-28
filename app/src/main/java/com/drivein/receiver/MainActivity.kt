@@ -149,6 +149,10 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        findViewById<View>(R.id.btnSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         startReceiverService()
     }
 
