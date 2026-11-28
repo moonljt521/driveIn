@@ -22,9 +22,14 @@ class PlaybackEngine(
     @Volatile
     private var hasMedia: Boolean = false
 
+    /** 主动停止期间忽略播放器回调，避免"已停止"被"已暂停"覆盖 */
+    @Volatile
+    private var stopping: Boolean = false
+
     private val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
         addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (stopping && playbackState != Player.STATE_IDLE) return
                 when (playbackState) {
                     Player.STATE_IDLE -> emit(if (hasMedia) "STOPPED" else "NO_MEDIA_PRESENT")
                     Player.STATE_BUFFERING -> emit("TRANSITIONING")
@@ -34,6 +39,7 @@ class PlaybackEngine(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (stopping) return
                 if (playbackState == Player.STATE_READY) {
                     emit(if (isPlaying) "PLAYING" else "PAUSED_PLAYBACK")
                 }
@@ -76,6 +82,7 @@ class PlaybackEngine(
 
     override fun setUri(url: String) {
         if (url.isBlank()) return
+        stopping = false
         Logger.i("setUri($url)")
         mainHandler.post {
             runCatching {
@@ -96,11 +103,14 @@ class PlaybackEngine(
     }
 
     override fun stop() {
+        stopping = true
         mainHandler.post {
             runCatching {
+                Logger.i("player stop: clearing media")
                 player.pause()
-                player.seekTo(0)
-                emit("STOPPED")
+                player.clearMediaItems()
+                hasMedia = false
+                emit("NO_MEDIA_PRESENT")
             }
         }
     }
