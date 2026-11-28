@@ -29,6 +29,7 @@ class MirrorServer(private val onState: (String) -> Unit) {
     private var serverSocket: ServerSocket? = null
     private var decoder: MediaCodec? = null
     private var surface: Surface? = null
+    private var cachedConfig: ByteArray? = null
 
     @Volatile
     private var lastDataAt: Long = 0L
@@ -39,6 +40,17 @@ class MirrorServer(private val onState: (String) -> Unit) {
 
     fun setSurface(s: Surface?) {
         surface = s
+        if (s == null) {
+            Logger.i("mirror surface destroyed, release decoder")
+            releaseDecoder()
+        } else {
+            // Surface 重建（切后台回来、尺寸变化）后需要重新初始化解码器
+            val cfg = cachedConfig
+            if (cfg != null && decoder == null) {
+                Logger.i("mirror surface recreated, re-applying config")
+                applyConfig(cfg)
+            }
+        }
     }
 
     fun start() {
@@ -145,6 +157,7 @@ class MirrorServer(private val onState: (String) -> Unit) {
 
     private fun applyConfig(payload: ByteArray) {
         if (payload.size < 16) return
+        cachedConfig = payload
         val bb = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         val width = bb.int
         val height = bb.int

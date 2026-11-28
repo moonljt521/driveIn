@@ -127,6 +127,10 @@ object ReceiverCore {
         engine?.seekTo(positionMs)
     }
 
+    fun onSurfaceDestroyed() {
+        runCatching { mirror?.setSurface(null) }
+    }
+
     fun refreshUi() {
         val playback = engine ?: return
         uiState = uiState.copy(

@@ -75,7 +75,9 @@ class MainActivity : AppCompatActivity() {
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
 
-            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                ReceiverCore.onSurfaceDestroyed()
+            }
         })
 
         // 长按空白处查看车机端日志
