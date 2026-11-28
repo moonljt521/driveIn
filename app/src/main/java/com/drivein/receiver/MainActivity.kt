@@ -13,7 +13,7 @@ import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -33,11 +33,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controlBar: View
     private lateinit var surfaceView: SurfaceView
     private lateinit var btnPlayPause: ImageButton
-    private lateinit var progressBar: ProgressBar
+    private lateinit var seekBar: SeekBar
     private lateinit var logo: ImageView
 
     private var lastVideoW = 0
     private var lastVideoH = 0
+
+    private var dragging = false
+    private var controlsVisible = false
+    private var wasActive = false
+
+    private val hideHandler = Handler(Looper.getMainLooper())
+    private val hideRunnable = Runnable { hideControls() }
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -62,11 +69,39 @@ class MainActivity : AppCompatActivity() {
         controlBar = findViewById(R.id.controlBar)
         surfaceView = findViewById(R.id.surfaceView)
         btnPlayPause = findViewById(R.id.btnPlayPause)
-        progressBar = findViewById(R.id.progressBar)
+        seekBar = findViewById(R.id.seekBar)
         logo = findViewById(R.id.logo)
 
         startBreathing()
-        btnPlayPause.setOnClickListener { ReceiverCore.togglePlayPause() }
+        btnPlayPause.setOnClickListener {
+            ReceiverCore.togglePlayPause()
+            showControls()
+        }
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val state = ReceiverCore.uiState
+                    tvPosition.text = format(state.durationMs * progress / 100)
+                }
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                dragging = true
+                hideHandler.removeCallbacks(hideRunnable)
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                dragging = false
+                val state = ReceiverCore.uiState
+                if (state.durationMs > 0) {
+                    ReceiverCore.seekTo(state.durationMs * (sb?.progress ?: 0) / 100)
+                }
+                showControls()
+            }
+        })
+
+        surfaceView.setOnClickListener { toggleControls() }
 
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -101,6 +136,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(ticker)
+        hideHandler.removeCallbacks(hideRunnable)
     }
 
     private fun startReceiverService() {
@@ -122,6 +158,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showControls() {
+        controlsVisible = true
+        playBar.visibility = View.VISIBLE
+        controlBar.visibility = View.VISIBLE
+        hideHandler.removeCallbacks(hideRunnable)
+        hideHandler.postDelayed(hideRunnable, 3000)
+    }
+
+    private fun hideControls() {
+        if (dragging) return
+        controlsVisible = false
+        playBar.visibility = View.GONE
+        controlBar.visibility = View.GONE
+    }
+
+    private fun toggleControls() {
+        if (controlsVisible) hideControls() else showControls()
+    }
+
     private fun render() {
         ReceiverCore.refreshUi()
         val state = ReceiverCore.uiState
@@ -133,15 +188,20 @@ class MainActivity : AppCompatActivity() {
 
         if (active) {
             idlePanel.visibility = View.GONE
-            playBar.visibility = View.VISIBLE
-            controlBar.visibility = View.VISIBLE
+
+            if (!wasActive) {
+                wasActive = true
+                showControls()
+            }
 
             tvPlayStatus.text = state.status
             tvPlayTime.text = "${format(state.positionMs)} / ${format(state.durationMs)}"
-            tvPosition.text = format(state.positionMs)
-            progressBar.progress = if (state.durationMs > 0) {
-                (state.positionMs * 100 / state.durationMs).toInt().coerceIn(0, 100)
-            } else 0
+            if (!dragging) {
+                tvPosition.text = format(state.positionMs)
+                seekBar.progress = if (state.durationMs > 0) {
+                    (state.positionMs * 100 / state.durationMs).toInt().coerceIn(0, 100)
+                } else 0
+            }
             btnPlayPause.setImageResource(
                 if (ReceiverCore.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
             )
@@ -150,8 +210,14 @@ class MainActivity : AppCompatActivity() {
             applyAspect(state.videoWidth, state.videoHeight)
         } else {
             idlePanel.visibility = View.VISIBLE
+
+            if (wasActive) {
+                wasActive = false
+                hideHandler.removeCallbacks(hideRunnable)
+            }
             playBar.visibility = View.GONE
             controlBar.visibility = View.GONE
+            controlsVisible = false
 
             tvStatus.text = state.status
             tvDevice.text = if (state.ip.isNotEmpty()) {

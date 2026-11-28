@@ -126,16 +126,16 @@
             android:src="@drawable/ic_pause"
             android:tint="#E2E8F0" />
 
-        <ProgressBar
-            android:id="@+id/progressBar"
-            style="?android:attr/progressBarStyleHorizontal"
+        <SeekBar
+            android:id="@+id/seekBar"
             android:layout_width="0dp"
-            android:layout_height="3dp"
-            android:layout_marginHorizontal="12dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
             android:layout_weight="1"
             android:max="100"
+            android:progressBackgroundTint="#334155"
             android:progressTint="#5EEAD4"
-            android:progressBackgroundTint="#334155" />
+            android:thumbTint="#5EEAD4" />
 
         <TextView
             android:id="@+id/tvPosition"

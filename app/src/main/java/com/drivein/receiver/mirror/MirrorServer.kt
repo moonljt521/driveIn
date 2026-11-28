@@ -9,6 +9,7 @@ import android.view.Surface
 import com.drivein.receiver.core.Logger
 import java.io.DataInputStream
 import java.io.EOFException
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
@@ -33,6 +34,12 @@ class MirrorServer(private val onState: (String) -> Unit) {
 
     @Volatile
     private var lastDataAt: Long = 0L
+
+    @Volatile
+    private var receivedBytes: Long = 0L
+
+    @Volatile
+    private var feedbackRunning = false
 
     private var audioServerSocket: ServerSocket? = null
     private var audioDecoder: MediaCodec? = null
@@ -96,6 +103,7 @@ class MirrorServer(private val onState: (String) -> Unit) {
         private set
 
     private fun handleClient(socket: Socket) {
+        socket.inetAddress?.hostAddress?.let { startFeedback(it) }
         try {
             socket.use { s ->
                 s.tcpNoDelay = true
@@ -118,6 +126,7 @@ class MirrorServer(private val onState: (String) -> Unit) {
                     val payload = ByteArray(len)
                     input.readFully(payload)
                     lastDataAt = System.currentTimeMillis()
+                    receivedBytes += payload.size
 
                     when (type) {
                         MirrorProtocol.TYPE_CONFIG -> applyConfig(payload)
@@ -135,6 +144,41 @@ class MirrorServer(private val onState: (String) -> Unit) {
         }
         releaseDecoder()
         onState("STOPPED")
+    }
+
+    /** 每 500ms 把实测吞吐（kbps）回传给手机，用于码率自适应 */
+    private fun startFeedback(clientIp: String) {
+        if (feedbackRunning) return
+        feedbackRunning = true
+        thread(name = "mirror-feedback", isDaemon = true) {
+            var s: Socket? = null
+            try {
+                s = Socket().apply {
+                    connect(InetSocketAddress(clientIp, MirrorProtocol.PORT_CONTROL), 3000)
+                    tcpNoDelay = true
+                }
+                val out = s.getOutputStream()
+                var last = receivedBytes
+                var lastTime = System.currentTimeMillis()
+                Logger.i("feedback channel -> $clientIp")
+                while (running) {
+                    Thread.sleep(500)
+                    val now = System.currentTimeMillis()
+                    val cur = receivedBytes
+                    val elapsed = (now - lastTime).coerceAtLeast(1)
+                    val kbps = (((cur - last) * 8) / elapsed).toInt()
+                    out.write("bw=$kbps\n".toByteArray())
+                    out.flush()
+                    last = cur
+                    lastTime = now
+                }
+            } catch (t: Throwable) {
+                Logger.w("feedback channel closed", t)
+            } finally {
+                runCatching { s?.close() }
+                feedbackRunning = false
+            }
+        }
     }
 
     /** 断网时 TCP 缓冲会让画面继续播放十几秒，这里主动检测并清屏 */

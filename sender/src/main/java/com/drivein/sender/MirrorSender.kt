@@ -28,6 +28,7 @@ object SenderProtocol {
     const val HEADER_SIZE = 20
     const val PORT_VIDEO = 9638
     const val PORT_AUDIO = 9640
+    const val PORT_CONTROL = 9637
     const val BITRATE = 6_000_000
     const val FPS = 24
     const val I_FRAME_INTERVAL = 1
@@ -55,6 +56,12 @@ class MirrorSender(
     private var cachedPps: ByteArray? = null
     private var cachedWidth = 0
     private var cachedHeight = 0
+
+    @Volatile
+    private var currentKbps = SenderProtocol.BITRATE / 1000
+    private var stableCount = 0
+
+    private var feedbackServer: java.net.ServerSocket? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -183,6 +190,73 @@ class MirrorSender(
         }
     }
 
+    /** 监听车机回传的实测带宽，动态调整编码码率 */
+    private fun acceptFeedback() {
+        try {
+            feedbackServer = java.net.ServerSocket(SenderProtocol.PORT_CONTROL).apply { reuseAddress = true }
+            LogFile.write("feedback listening on ${SenderProtocol.PORT_CONTROL}")
+            while (running) {
+                val client = feedbackServer?.accept() ?: break
+                thread(isDaemon = true) {
+                    try {
+                        client.getInputStream().bufferedReader().useLines { lines ->
+                            lines.forEach { line ->
+                                if (line.startsWith("bw=")) {
+                                    line.substringAfter("bw=").toIntOrNull()?.let { adaptBitrate(it) }
+                                }
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        // 通道关闭，忽略
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            if (running) LogFile.write("feedback server error: ${t.message}")
+        }
+    }
+
+    private fun adaptBitrate(measuredKbps: Int) {
+        if (measuredKbps <= 0) return
+        val codec = codec ?: return
+
+        // measured 是「实际到达速率」。带宽够时它约等于当前码率，
+        // 只有明显低于当前码率才说明拥塞 —— 不能用 measured*0.85 直接当目标，否则会一路下探。
+        val ratio = measuredKbps.toFloat() / currentKbps
+
+        when {
+            // 拥塞：降到实测值的 90%
+            ratio < 0.8f -> {
+                val target = (measuredKbps * 0.9).toInt().coerceIn(1500, 6000)
+                currentKbps = target
+                stableCount = 0
+                applyBitrate(codec, target)
+                LogFile.write("bitrate down -> ${target}kbps (measured ${measuredKbps})")
+            }
+
+            // 带宽充足且未到上限：每 2 秒尝试升 500kbps
+            ratio >= 0.95f && currentKbps < 6000 -> {
+                if (++stableCount >= 4) {
+                    val target = (currentKbps + 500).coerceAtMost(6000)
+                    currentKbps = target
+                    stableCount = 0
+                    applyBitrate(codec, target)
+                    LogFile.write("bitrate up -> ${target}kbps")
+                }
+            }
+
+            else -> stableCount = 0
+        }
+    }
+
+    private fun applyBitrate(codec: MediaCodec, kbps: Int) {
+        runCatching {
+            codec.setParameters(android.os.Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, kbps * 1000)
+            })
+        }.onFailure { LogFile.write("applyBitrate failed: ${it.message}") }
+    }
+
     /** 网络中断后尝试重连 3 次；编码器保持不动，继续推流 */
     private fun reconnect(): Boolean {
         for (i in 1..3) {
@@ -259,6 +333,8 @@ class MirrorSender(
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         codec = null
+        runCatching { feedbackServer?.close() }
+        feedbackServer = null
         runCatching { output?.flush() }
         runCatching { socket?.close() }
         socket = null
