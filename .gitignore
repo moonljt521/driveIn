@@ -1,0 +1,21 @@
+# ---- Gradle / 构建产物 ----
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# ---- IDE ----
+.idea/
+*.iml
+.kotlin/
+
+# ---- 本地环境 ----
+local.properties
+
+# ---- 系统 ----
+.DS_Store
+
+# ---- 临时文件 / 会话附件 ----
+.loomy-attachments/
+会话同步导出/
+
+# 注意：keystore/ 与 keystore.properties 按项目约定入库，不在此忽略

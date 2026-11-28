@@ -1,0 +1,233 @@
+package com.drivein.sender
+
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import java.io.BufferedOutputStream
+import java.io.DataOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.ByteBuffer
+import kotlin.concurrent.thread
+
+object SenderProtocol {
+    const val MAGIC_0: Byte = 0xD1.toByte()
+    const val MAGIC_1: Byte = 0x0F
+    const val TYPE_CONFIG: Byte = 1
+    const val TYPE_KEYFRAME: Byte = 2
+    const val TYPE_FRAME: Byte = 3
+    const val TYPE_AUDIO: Byte = 4
+    const val HEADER_SIZE = 20
+    const val PORT_VIDEO = 9638
+    const val PORT_AUDIO = 9640
+    const val BITRATE = 6_000_000
+    const val FPS = 24
+    const val I_FRAME_INTERVAL = 1
+}
+
+class MirrorSender(
+    private val context: Context,
+    private val projection: MediaProjection,
+    private val host: String,
+    private val width: Int,
+    private val height: Int,
+    private val dpi: Int,
+    private val onState: (String) -> Unit
+) {
+    @Volatile
+    private var running = false
+
+    private var codec: MediaCodec? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var socket: Socket? = null
+    private var output: DataOutputStream? = null
+    private var encodeThread: Thread? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun start() {
+        if (running) return
+        onState("正在连接 $host:${SenderProtocol.PORT_VIDEO}")
+        LogFile.write("connecting $host:${SenderProtocol.PORT_VIDEO}")
+        thread(name = "drivein-start", isDaemon = true) { doStart() }
+    }
+
+    /** 网络与编解码都在后台线程，避免 NetworkOnMainThreadException */
+    private fun doStart() {
+        try {
+            socket = Socket().apply {
+                connect(InetSocketAddress(host, SenderProtocol.PORT_VIDEO), 5000)
+                tcpNoDelay = true
+            }
+            output = DataOutputStream(BufferedOutputStream(socket!!.getOutputStream(), 256 * 1024))
+            LogFile.write("socket connected")
+            onState("已连接，初始化编码器")
+
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, SenderProtocol.BITRATE)
+                setInteger(MediaFormat.KEY_FRAME_RATE, SenderProtocol.FPS)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, SenderProtocol.I_FRAME_INTERVAL)
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                // 关闭 B 帧：消除快速滑动时的拖影与额外延迟
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    runCatching { setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+                }
+            }
+            val c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            try {
+                c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            } catch (t: Throwable) {
+                LogFile.write("configure(maxBFrames=0) failed, retry base: ${t.message}")
+                c.reset()
+                val base = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, SenderProtocol.BITRATE)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, SenderProtocol.FPS)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, SenderProtocol.I_FRAME_INTERVAL)
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                }
+                c.configure(base, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            }
+            val inputSurface = c.createInputSurface()
+            c.start()
+            codec = c
+            LogFile.write("codec started ${width}x$height")
+
+            // Android 14 起：必须先注册回调，才能开始捕获
+            try {
+                projection.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        LogFile.write("MediaProjection stopped by system")
+                        stop()
+                    }
+                }, mainHandler)
+                LogFile.write("projection callback registered")
+            } catch (t: Throwable) {
+                LogFile.write("registerCallback failed: ${t.message}")
+            }
+
+            virtualDisplay = projection.createVirtualDisplay(
+                "driveIn",
+                width, height, dpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                inputSurface, null, mainHandler
+            )
+
+            running = true
+            encodeThread = thread(name = "drivein-encode", isDaemon = true) { encodeLoop() }
+            LogFile.write("virtualDisplay created, streaming")
+            onState("投屏中 ${width}×$height")
+        } catch (t: Throwable) {
+            LogFile.write("START FAILED: ${t.javaClass.simpleName}: ${t.message}")
+            onState("启动失败：${t.message}")
+            stop()
+        }
+    }
+
+    private fun encodeLoop() {
+        val info = MediaCodec.BufferInfo()
+        var configSent = false
+        while (running) {
+            val c = codec ?: break
+            try {
+                val index = c.dequeueOutputBuffer(info, 10_000)
+                when {
+                    index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val fmt = c.outputFormat
+                        val sps = readBuffer(fmt.getByteBuffer("csd-0"))
+                        val pps = readBuffer(fmt.getByteBuffer("csd-1"))
+                        if (sps != null && pps != null) {
+                            sendConfig(
+                                fmt.getInteger(MediaFormat.KEY_WIDTH),
+                                fmt.getInteger(MediaFormat.KEY_HEIGHT),
+                                sps, pps
+                            )
+                            configSent = true
+                            LogFile.write("config frame sent")
+                        }
+                    }
+
+                    index >= 0 -> {
+                        val buf = c.getOutputBuffer(index)
+                        if (buf != null && info.size > 0) {
+                            val data = ByteArray(info.size)
+                            buf.position(info.offset)
+                            buf.get(data)
+                            val key = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                            if (configSent) sendFrame(data, key)
+                        }
+                        c.releaseOutputBuffer(index, false)
+                    }
+                }
+            } catch (t: Throwable) {
+                LogFile.write("ENCODE LOOP ERROR: ${t.javaClass.simpleName}: ${t.message}")
+                break
+            }
+        }
+    }
+
+    private fun sendConfig(width: Int, height: Int, sps: ByteArray, pps: ByteArray) {
+        val payload = ByteBuffer.allocate(16 + sps.size + pps.size)
+        payload.putInt(width)
+        payload.putInt(height)
+        payload.putInt(sps.size)
+        payload.put(sps)
+        payload.putInt(pps.size)
+        payload.put(pps)
+        write(SenderProtocol.TYPE_CONFIG, payload.array(), true)
+        Log.i(TAG, "config sent ${width}x$height sps=${sps.size} pps=${pps.size}")
+    }
+
+    private fun sendFrame(data: ByteArray, key: Boolean) {
+        write(if (key) SenderProtocol.TYPE_KEYFRAME else SenderProtocol.TYPE_FRAME, data, key)
+    }
+
+    private fun write(type: Byte, payload: ByteArray, key: Boolean) {
+        val out = output ?: return
+        val header = ByteBuffer.allocate(SenderProtocol.HEADER_SIZE)
+        header.put(SenderProtocol.MAGIC_0)
+        header.put(SenderProtocol.MAGIC_1)
+        header.put(type)
+        header.put(if (key) 1 else 0)
+        header.putInt(0)
+        header.putLong(System.nanoTime() / 1000)
+        header.putInt(payload.size)
+        out.write(header.array())
+        out.write(payload)
+        out.flush()
+    }
+
+    private fun readBuffer(bb: ByteBuffer?): ByteArray? {
+        if (bb == null) return null
+        val b = ByteArray(bb.remaining())
+        bb.get(b)
+        return b
+    }
+
+    fun stop() {
+        running = false
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        runCatching { codec?.stop() }
+        runCatching { codec?.release() }
+        codec = null
+        runCatching { output?.flush() }
+        runCatching { socket?.close() }
+        socket = null
+        output = null
+
+    }
+
+    companion object {
+        private const val TAG = "driveInSender"
+    }
+}

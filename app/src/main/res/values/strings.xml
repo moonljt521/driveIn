@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">driveIn</string>
+    <string name="status_starting">正在启动…</string>
+    <string name="status_waiting">等待投屏</string>
+    <string name="hint_cast">在手机视频 App 中点击「TV」按钮，选择本设备</string>
+</resources>
