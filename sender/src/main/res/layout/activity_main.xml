@@ -1,123 +1,193 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0F14">
 
-    <LinearLayout
+    <!-- ==================== 选择页 ==================== -->
+    <ScrollView
+        android:id="@+id/idleGroup"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="32dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:letterSpacing="0.1"
-            android:text="driveIn"
-            android:textColor="#5EEAD4"
-            android:textSize="36sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="手机投屏到车机"
-            android:textColor="#64748B"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:text="附近的车机"
-            android:textColor="#94A3B8"
-            android:textSize="14sp" />
+        android:layout_height="match_parent"
+        android:fillViewport="true">
 
         <LinearLayout
-            android:id="@+id/llDevices"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical" />
+            android:orientation="vertical"
+            android:padding="28dp">
 
-        <TextView
-            android:id="@+id/tvScanHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="正在搜索…"
-            android:textColor="#475569"
-            android:textSize="13sp" />
+            <ImageView
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="40dp"
+                android:src="@drawable/ic_launcher" />
 
-        <Button
-            android:id="@+id/btnScan"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#1E293B"
-            android:text="重新扫描"
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="16dp"
+                android:letterSpacing="0.15"
+                android:text="driveIn"
+                android:textColor="#5EEAD4"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="4dp"
+                android:text="手机投屏到车机"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+
+            <!-- 设备列表 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="40dp"
+                android:letterSpacing="0.1"
+                android:text="附近的车机"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/llDevices"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/tvScanHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="正在搜索…"
+                android:textColor="#475569"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnScan"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginTop="4dp"
+                android:background="?attr/selectableItemBackground"
+                android:paddingHorizontal="12dp"
+                android:text="重新扫描"
+                android:textColor="#5EEAD4"
+                android:textSize="12sp" />
+
+            <!-- 主按钮 -->
+            <Button
+                android:id="@+id/btnStart"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="28dp"
+                android:backgroundTint="#5EEAD4"
+                android:text="开始投屏"
+                android:textColor="#042F2E"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <!-- 手动 IP -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:text="或手动填写 IP"
+                android:textColor="#475569"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:hint="192.168.3.29"
+                android:inputType="text"
+                android:padding="14dp"
+                android:textColor="#E2E8F0"
+                android:textColorHint="#475569"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/btnLog"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginTop="16dp"
+                android:background="?attr/selectableItemBackground"
+                android:paddingHorizontal="12dp"
+                android:text="查看日志"
+                android:textColor="#64748B"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- ==================== 投屏中 ==================== -->
+    <LinearLayout
+        android:id="@+id/castingGroup"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/logoCasting"
+            android:layout_width="88dp"
+            android:layout_height="88dp"
+            android:src="@drawable/ic_launcher" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="或手动填写 IP"
-            android:textColor="#475569"
-            android:textSize="13sp" />
+            android:layout_marginTop="28dp"
+            android:letterSpacing="0.15"
+            android:text="正在投屏"
+            android:textColor="#5EEAD4"
+            android:textSize="20sp" />
 
-        <EditText
-            android:id="@+id/etHost"
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/tvCastingDevice"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="只填 IP，如 192.168.3.29（不要带 :8080）"
-            android:inputType="text"
-            android:padding="14dp"
-            android:textColor="#E2E8F0"
-            android:textColorHint="#475569"
-            android:textSize="16sp" />
+            android:layout_marginTop="10dp"
+            android:text=""
+            android:textColor="#94A3B8"
+            android:textSize="14sp" />
 
-        <Button
-            android:id="@+id/btnStart"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="24dp"
-            android:text="开始投屏"
-            android:textSize="16sp" />
+        <TextView
+            android:id="@+id/tvCastingTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:fontFamily="monospace"
+            android:text="00:00"
+            android:textColor="#E2E8F0"
+            android:textSize="44sp" />
+
+        <TextView
+            android:id="@+id/tvCastingStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text=""
+            android:textColor="#475569"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnStop"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:layout_marginTop="12dp"
-            android:enabled="false"
+            android:layout_marginTop="48dp"
+            android:backgroundTint="#7F1D1D"
             android:text="停止投屏"
+            android:textColor="#FECACA"
             android:textSize="16sp" />
-
-        <Button
-            android:id="@+id/btnLog"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#1E293B"
-            android:text="查看日志"
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:layout_marginBottom="32dp"
-            android:gravity="center"
-            android:text="等待开始"
-            android:textColor="#64748B"
-            android:textSize="15sp" />
     </LinearLayout>
-</ScrollView>
+</FrameLayout>

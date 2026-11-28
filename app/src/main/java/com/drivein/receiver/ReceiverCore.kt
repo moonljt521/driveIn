@@ -113,6 +113,18 @@ object ReceiverCore {
         runCatching { mirror?.setSurface(surfaceView.holder.surface) }
     }
 
+    val isPlaying: Boolean
+        get() = engine?.transportState == "PLAYING"
+
+    fun togglePlayPause() {
+        val p = engine ?: return
+        if (p.transportState == "PLAYING") p.pause() else p.play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        engine?.seekTo(positionMs)
+    }
+
     fun refreshUi() {
         val playback = engine ?: return
         uiState = uiState.copy(

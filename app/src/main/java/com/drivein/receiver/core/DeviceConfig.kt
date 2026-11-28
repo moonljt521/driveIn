@@ -13,6 +13,7 @@ object DeviceConfig {
 
     private const val PREF = "drivein_device"
     private const val KEY_UDN = "udn"
+    private const val KEY_CODE = "pairing_code"
 
     /** UDN 必须持久化且稳定，否则手机会把本机当成新设备，列表出现重复条目 */
     fun udn(context: Context): String {
@@ -24,4 +25,13 @@ object DeviceConfig {
     }
 
     fun baseUrl(ip: String): String = "http://$ip:$HTTP_PORT"
+
+    /** 4 位投屏码，持久化，用于手动配对 */
+    fun pairingCode(context: Context): String {
+        val sp = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        sp.getString(KEY_CODE, null)?.let { return it }
+        val code = (1000..9999).random().toString()
+        sp.edit().putString(KEY_CODE, code).apply()
+        return code
+    }
 }

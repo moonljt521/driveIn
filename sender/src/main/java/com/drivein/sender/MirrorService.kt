@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import android.media.AudioManager
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.IBinder
@@ -38,6 +39,8 @@ class MirrorService : Service() {
 
     private var sender: MirrorSender? = null
     private var audio: AudioCapture? = null
+
+    private var originalMusicVolume = -1
     private var projection: android.media.projection.MediaProjection? = null
 
     override fun onCreate() {
@@ -91,6 +94,9 @@ class MirrorService : Service() {
             audio = AudioCapture(projection, host) { msg ->
                 LogFile.write(msg)
             }.also { it.start() }
+
+            // 车机已经出声，手机这边静音，避免双声道
+            mutePhone()
         } catch (t: Throwable) {
             lastState = "启动失败：${t.message}"
             LogFile.write("SERVICE FAILED: ${t.javaClass.simpleName}: ${t.message}")
@@ -109,7 +115,30 @@ class MirrorService : Service() {
         return h.trim()
     }
 
+    /** 投屏期间把手机媒体音量降到 0（AudioPlaybackCapture 不受音量影响） */
+    private fun mutePhone() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (originalMusicVolume < 0) {
+                originalMusicVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            LogFile.write("phone muted (was ${originalMusicVolume})")
+        }.onFailure { LogFile.write("mute failed: ${it.message}") }
+    }
+
+    private fun restorePhoneVolume() {
+        if (originalMusicVolume < 0) return
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, originalMusicVolume, 0)
+            LogFile.write("phone volume restored to $originalMusicVolume")
+        }
+        originalMusicVolume = -1
+    }
+
     private fun cleanup() {
+        restorePhoneVolume()
         runCatching { audio?.stop() }
         audio = null
         runCatching { sender?.stop() }
