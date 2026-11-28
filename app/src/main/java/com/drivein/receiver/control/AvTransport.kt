@@ -9,13 +9,31 @@ class AvTransport(
 
     var currentUri: String = ""
         private set
+
+    /** 从 DIDL-Lite 元数据里解析出的节目标题 */
+    var currentTitle: String = ""
+        private set
     private var currentMetaData: String = ""
+
+    /** 从 DIDL-Lite 里提取 dc:title */
+    private fun extractTitle(metadata: String): String {
+        if (metadata.isBlank()) return ""
+        val raw = Regex("<dc:title>(.*?)</dc:title>", RegexOption.DOT_MATCHES_ALL)
+            .find(metadata)?.groupValues?.get(1) ?: return ""
+        return raw.trim()
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
+    }
 
     fun invoke(action: String, args: Map<String, String>): Pair<Map<String, String>?, Int> {
         return when (action) {
             "SetAVTransportURI" -> {
                 currentUri = args["CurrentURI"].orEmpty()
                 currentMetaData = args["CurrentURIMetaData"].orEmpty()
+                currentTitle = extractTitle(currentMetaData)
                 player.currentUri = currentUri
                 player.setUri(currentUri)
                 onStateChanged(player.transportState)

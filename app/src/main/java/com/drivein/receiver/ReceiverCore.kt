@@ -30,7 +30,8 @@ data class UiState(
     val durationMs: Long = 0L,
     val uri: String = "",
     val videoWidth: Int = 0,
-    val videoHeight: Int = 0
+    val videoHeight: Int = 0,
+    val title: String = ""
 )
 
 object ReceiverCore {
@@ -227,6 +228,7 @@ object ReceiverCore {
         val uri = avt?.currentUri ?: ""
         uiState = uiState.copy(
             status = statusText(state),
+            title = avt?.currentTitle?.takeIf { it.isNotBlank() } ?: uiState.title,
             playing = state == "PLAYING",
             positionMs = playback.positionMs,
             durationMs = playback.durationMs,

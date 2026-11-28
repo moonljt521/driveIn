@@ -91,6 +91,8 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="正在播放"
             android:textColor="#E2E8F0"
             android:textSize="13sp" />

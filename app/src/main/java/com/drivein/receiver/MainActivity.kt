@@ -194,7 +194,8 @@ class MainActivity : AppCompatActivity() {
                 showControls()
             }
 
-            tvPlayStatus.text = state.status
+            // 有节目标题就显示标题，否则回退到状态
+            tvPlayStatus.text = state.title.ifBlank { state.status }
             tvPlayTime.text = "${format(state.positionMs)} / ${format(state.durationMs)}"
             if (!dragging) {
                 tvPosition.text = format(state.positionMs)
